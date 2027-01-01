@@ -5,6 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from income_analytics.application.market_data import MarketDataUnavailable
+from income_analytics.infrastructure import b3_cotahist_market_data
 from income_analytics.infrastructure.b3_cotahist_market_data import (
     B3CotahistMarketDataProvider,
 )
@@ -78,8 +79,19 @@ def test_cotahist_history_many_scans_multiple_symbols_and_keeps_daily_source(tmp
     assert series["ITSA4"][0].price == Decimal("10.32")
 
 
+def _freeze_archive_date(monkeypatch) -> date:
+    # Keep every quote inside the current annual archive even at year boundaries.
+    class ArchiveDate(date):
+        @classmethod
+        def today(cls) -> date:
+            return cls(2026, 6, 15)
+
+    monkeypatch.setattr(b3_cotahist_market_data, "date", ArchiveDate)
+    return ArchiveDate.today()
+
+
 def test_current_annual_archive_is_refreshed_when_cache_is_stale(tmp_path, monkeypatch) -> None:
-    today = date.today()
+    today = _freeze_archive_date(monkeypatch)
     archive_path = tmp_path / f"COTAHIST_A{today.year}.ZIP"
     with ZipFile(archive_path, "w", ZIP_DEFLATED) as archive:
         archive.writestr(
@@ -118,7 +130,7 @@ def test_current_annual_archive_is_refreshed_when_cache_is_stale(tmp_path, monke
 
 
 def test_failed_current_archive_refresh_keeps_usable_cached_quote(tmp_path, monkeypatch) -> None:
-    today = date.today()
+    today = _freeze_archive_date(monkeypatch)
     archive_path = tmp_path / f"COTAHIST_A{today.year}.ZIP"
     with ZipFile(archive_path, "w", ZIP_DEFLATED) as archive:
         archive.writestr(
@@ -151,7 +163,7 @@ def test_failed_current_archive_refresh_keeps_usable_cached_quote(tmp_path, monk
 
 
 def test_missing_quote_reports_failed_stale_archive_refresh(tmp_path, monkeypatch) -> None:
-    today = date.today()
+    today = _freeze_archive_date(monkeypatch)
     archive_path = tmp_path / f"COTAHIST_A{today.year}.ZIP"
     with ZipFile(archive_path, "w", ZIP_DEFLATED) as archive:
         archive.writestr(
