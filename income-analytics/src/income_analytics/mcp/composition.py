@@ -14,13 +14,22 @@ from starlette.routing import Mount, Route
 
 from income_analytics.mcp.authorization import GrantAuthority
 from income_analytics.mcp.boundary import MCP_PATH, METADATA_PATH, McpBoundary, McpSettings
+from income_analytics.mcp.tool_registration import (
+    ToolRegistrar,
+    portfolio_tool_guard,
+    register_portfolio_tools,
+)
 
 SDK_VERSION = "2.4.1"
 
 
-class _McpServer(Protocol):
+class _McpServer(ToolRegistrar, Protocol):
     def streamable_http_app(
-        self, *, stateless_http: bool, json_response: bool, max_request_body_size: int,
+        self,
+        *,
+        stateless_http: bool,
+        json_response: bool,
+        max_request_body_size: int,
         transport_security: object,
     ) -> Starlette: ...
 
@@ -47,13 +56,18 @@ def sdk_app(settings: McpSettings) -> Starlette:
     security_module = import_module("mcp.server.transport_security")
     server_factory = cast(Callable[..., _McpServer], module.MCPServer)
     security_factory = cast(Callable[..., object], security_module.TransportSecuritySettings)
-    server = server_factory(name="Income Analytics", version="0.1.0", log_level="ERROR")
+    server = server_factory(
+        name="Income Analytics",
+        version="0.1.0",
+        log_level="ERROR",
+        extensions=[portfolio_tool_guard()],
+    )
+    register_portfolio_tools(server)
     security = security_factory(
         enable_dns_rebinding_protection=True,
         allowed_hosts=[urlsplit(settings.resource).netloc],
         allowed_origins=list(settings.allowed_origins),
     )
-    # This foundation deliberately has an empty tool/resource catalog.
     return server.streamable_http_app(
         stateless_http=True,
         json_response=True,
